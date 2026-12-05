@@ -1,123 +1,94 @@
 openapi: 3.0.3
 info:
   title: Kisii University Library API - Members (B2)
-  version: 0.1.0
+  version: 1.0.0
   description: |
     Module B2 - Members API. Registers and manages library members (students and staff):
-    register, list, retrieve, update details and deactivate.
-
-    **Draft for review.** Assumptions and open questions are listed at the bottom of this
-    description and are repeated in the Pull Request.
+    register, list, retrieve, update details and deactivate. Names, operationIds, paging
+    and the error shape follow library-openapi-spec.yaml.
 
     ### Assumptions
-    1. Students register themselves: `POST /members` with `member_type: student` is PUBLIC
-       (no JWT), because a student has no login yet and about 1,000 students cannot be
-       registered by staff. Staff (`member_type: staff`) can only be registered by an `admin`
-       with a JWT; an unauthenticated or non-admin caller gets `401`/`403`.
-       Login accounts are created afterwards by the Auth module (B6) and linked by `member_id`.
-    2. Student registration numbers are verified against the student registry (owned by B8,
-       External Integrations) before a student member is created. If verification fails the
-       API returns `422`. Staff are not verified against the student registry, which is why
-       only an admin may create them.
-    3. `registration_number` and `member_type` cannot be changed after registration.
-    4. Members are never deleted, only deactivated, so loan, fine and reservation history stays valid.
-    5. A member cannot be deactivated while they have books on loan or unpaid fines.
-    6. Role and identity for authorization come from the JWT, never from the request body.
-       A member (role `member`) may only read or update their own record (JWT `member_id`
-       must equal the path `member_id`); `librarian` and `admin` may access any member.
-    7. Pagination uses `page` and `page_size`; the final shared pattern will be agreed centrally.
-    8. The error schema is flat (`code`, `message`, optional `request_id` and `details`), matching the
-       External Integrations draft (B8), until the central schema is agreed.
-    9. All date-times are ISO 8601 in UTC, e.g. `2026-12-03T08:06:42Z`.
-
-    ### Open questions
-    - Public student sign-up is protected by registry verification and rate limiting (`429`),
-      but a registry check alone does not prove the person owns that registration number.
-      Should B6/B8 add email confirmation, or should the registry's email have to match?
-    - Alternative to self-sign-up: bulk-import all enrolled students from the registry. Needs B8.    - Type of identifiers (`member_id`): string is used here; confirm with B1-B5 and the database team.
-    - Should a deactivated member be reactivated? Proposed `POST /members/{member_id}/reactivate` is NOT included yet.
-    - Loan history per member (`GET /members/{member_id}/loans`) belongs to B3 (Loans), not this module.
-    - Is `422` acceptable for registry verification failures, or should the shared schema use `400`?
+    1. Students register themselves. `POST /members` is public for `memberType: student`
+       because a new student has no login yet. The registration number is first checked with
+       the student registry (`GET /external/students/verify`); a student who is not enrolled
+       gets `422`, and an unavailable registry gets `503`. The endpoint is rate limited (`429`).
+    2. A `staff` member can only be registered by a librarian (JWT with role `librarian`).
+       An unauthenticated caller gets `401`, a non-librarian gets `403`.
+    3. `password` is write-only and creates the member's login in the same request.
+    4. `regNo` and `memberType` cannot be changed after registration.
+    5. Members are never deleted. Deactivating sets `isActive` to false, and is refused (`409`)
+       while the member has books on loan or unpaid fines.
+    6. Identity and role come from the JWT, never from the request body. A member can only read
+       or update their own record (JWT `memberId` must equal the path `memberId`); a librarian
+       can access any member.
 tags:
   - name: Members
-    description: Register and manage library members (students and staff).
+    description: Register and manage library member profiles.
 servers:
-  - url: /v1
-    description: Placeholder; the master document defines the server URL once.
+  - url: http://localhost:3000/v1
+    description: Local development server.
+security:
+  - bearerAuth: []
 
 paths:
   /members:
     get:
       tags: [Members]
       operationId: listMembers
-      summary: List members
-      description: |
-        Returns a paginated list of members, newest first. Staff only (`librarian`, `admin`),
-        because the list exposes personal contact details.
-      security:
-        - bearerAuth: []
+      summary: List members (librarians only)
+      description: Returns a page of members, newest first. Librarians only, because the list exposes personal contact details.
       parameters:
         - $ref: '#/components/parameters/Page'
-        - $ref: '#/components/parameters/PageSize'
-        - name: status
-          in: query
-          description: Filter by member status.
-          schema:
-            $ref: '#/components/schemas/MemberStatus'
-        - name: member_type
-          in: query
-          description: Filter by member type.
-          schema:
-            $ref: '#/components/schemas/MemberType'
-        - name: search
+        - $ref: '#/components/parameters/Limit'
+        - name: q
           in: query
           description: Case-insensitive match on full name, email or registration number.
           schema:
             type: string
             minLength: 2
             maxLength: 100
+        - name: memberType
+          in: query
+          schema:
+            $ref: '#/components/schemas/MemberType'
+        - name: isActive
+          in: query
+          schema:
+            type: boolean
       responses:
         '200':
-          description: A page of members.
+          description: A page of members
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemberList'
               example:
                 data:
-                  - member_id: mem_0001
-                    registration_number: CS/0001/2022
-                    full_name: Jane Example
-                    email: jane@example.com
-                    phone_number: '0712345678'
-                    member_type: student
-                    department: Computer Science
-                    status: active
-                    created_at: '2026-12-03T08:06:42Z'
-                    updated_at: '2026-12-03T08:06:42Z'
-                    deactivated_at: null
-                pagination:
+                  - id: 1
+                    regNo: CS/0001/2022
+                    fullName: Test Student
+                    email: student@example.com
+                    phone: '0700000000'
+                    memberType: student
+                    isActive: true
+                meta:
                   page: 1
-                  page_size: 20
-                  total_items: 1
-                  total_pages: 1
+                  limit: 20
+                  total: 1
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '500': { $ref: '#/components/responses/InternalError' }
     post:
       tags: [Members]
       operationId: registerMember
-      summary: Register a new member
+      summary: Register a member
       description: |
-        Creates a member with status `active`.
+        Creates an active member.
 
-        **Public for students.** Students self-register without a JWT. This endpoint is public
-        because a new student has no account yet; it is protected by student-registry
-        verification (assumption 2) and rate limiting (`429`).
+        **Public for students.** A student registers without a JWT, because a new student has
+        no account yet. This is protected by the student-registry check (assumption 1) and rate limiting.
 
-        **Staff need an admin.** Creating a `staff` member requires a JWT with role `admin`.
-        An unauthenticated caller gets `401`, a non-admin gets `403`.
+        **Staff need a librarian.** Registering a `staff` member requires a JWT with role `librarian`.
       security:
         - {}
         - bearerAuth: []
@@ -126,59 +97,52 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/MemberCreate'
+              $ref: '#/components/schemas/MemberInput'
             examples:
-              student_self_registration:
+              studentSelfRegistration:
                 summary: A student registers themselves (no JWT)
                 value:
-                  registration_number: CS/0001/2022
-                  full_name: Jane Example
-                  email: jane@example.com
-                  phone_number: '0712345678'
-                  member_type: student
-                  department: Computer Science
-              staff_registered_by_admin:
-                summary: An admin registers a staff member (admin JWT required)
+                  regNo: CS/0001/2022
+                  fullName: Test Student
+                  email: student@example.com
+                  phone: '0700000000'
+                  memberType: student
+                  password: ChangeMe123
+              staffRegisteredByLibrarian:
+                summary: A librarian registers a staff member (librarian JWT required)
                 value:
-                  registration_number: STAFF/0001/20
-                  full_name: Sample Lecturer
+                  regNo: STAFF/0001/20
+                  fullName: Sample Lecturer
                   email: lecturer@example.com
-                  phone_number: '0722345678'
-                  member_type: staff
-                  department: Computer Science
+                  phone: '0711000000'
+                  memberType: staff
+                  password: ChangeMe123
       responses:
         '201':
-          description: Member created.
+          description: Member registered
           headers:
             Location:
               description: URL of the new member.
               schema:
                 type: string
-                example: /v1/members/mem_0001
+                example: /v1/members/1
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Member'
               example:
-                member_id: mem_0001
-                registration_number: CS/0001/2022
-                full_name: Jane Example
-                email: jane@example.com
-                phone_number: '0712345678'
-                member_type: student
-                department: Computer Science
-                status: active
-                created_at: '2026-12-03T08:06:42Z'
-                updated_at: '2026-12-03T08:06:42Z'
-                deactivated_at: null
+                id: 1
+                regNo: CS/0001/2022
+                fullName: Test Student
+                email: student@example.com
+                phone: '0700000000'
+                memberType: student
+                isActive: true
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
-        '502': { $ref: '#/components/responses/BadGateway' }
-        '504': { $ref: '#/components/responses/GatewayTimeout' }
         '409':
-          description: A member with this registration number or email already exists.
+          description: A member with this registration number or email already exists
           content:
             application/json:
               schema:
@@ -187,136 +151,112 @@ paths:
                 code: CONFLICT
                 message: A member with this registration number already exists
         '422':
-          description: The student registry could not verify this registration number.
+          description: The student registry does not show this student as enrolled
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
                 code: NOT_ENROLLED
-                message: Student registry could not verify this registration number
-        '500': { $ref: '#/components/responses/InternalError' }
+                message: The student registry could not verify this registration number
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
-  /members/{member_id}:
+  /members/{memberId}:
     parameters:
       - $ref: '#/components/parameters/MemberId'
     get:
       tags: [Members]
       operationId: getMember
-      summary: Get one member
-      description: |
-        Returns a member. Staff may read any member; a member may only read their own record.
-      security:
-        - bearerAuth: []
+      summary: Get one member (the member themselves or a librarian)
       responses:
         '200':
-          description: The member.
+          description: The member
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Member'
               example:
-                member_id: mem_0001
-                registration_number: CS/0001/2022
-                full_name: Jane Example
-                email: jane@example.com
-                phone_number: '0712345678'
-                member_type: student
-                department: Computer Science
-                status: active
-                created_at: '2026-12-03T08:06:42Z'
-                updated_at: '2026-12-03T08:06:42Z'
-                deactivated_at: null
+                id: 1
+                regNo: CS/0001/2022
+                fullName: Test Student
+                email: student@example.com
+                phone: '0700000000'
+                memberType: student
+                isActive: true
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '500': { $ref: '#/components/responses/InternalError' }
     patch:
       tags: [Members]
       operationId: updateMember
       summary: Update member details
-      description: |
-        Partially updates contact and department details. `registration_number`,
-        `member_type` and `status` cannot be changed here (use deactivate for status).
-        Staff may update any member; a member may only update their own record.
-      security:
-        - bearerAuth: []
+      description: Partially updates name, email or phone. `regNo`, `memberType` and `isActive` cannot be changed here.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/MemberUpdate'
+              $ref: '#/components/schemas/MemberPatch'
             example:
-              phone_number: '0799000111'
+              phone: '0799000111'
       responses:
         '200':
-          description: The updated member.
+          description: Member updated
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Member'
               example:
-                member_id: mem_0001
-                registration_number: CS/0001/2022
-                full_name: Jane Example
-                email: jane@example.com
-                phone_number: '0799000111'
-                member_type: student
-                department: Computer Science
-                status: active
-                created_at: '2026-12-03T08:06:42Z'
-                updated_at: '2026-12-04T10:15:00Z'
-                deactivated_at: null
+                id: 1
+                regNo: CS/0001/2022
+                fullName: Test Student
+                email: student@example.com
+                phone: '0799000111'
+                memberType: student
+                isActive: true
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: The new email is already used by another member.
+          description: The new email is already used by another member
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '500': { $ref: '#/components/responses/InternalError' }
+              example:
+                code: CONFLICT
+                message: This email is already used by another member
 
-  /members/{member_id}/deactivate:
+  /members/{memberId}/deactivate:
     parameters:
       - $ref: '#/components/parameters/MemberId'
     post:
       tags: [Members]
       operationId: deactivateMember
-      summary: Deactivate a member
-      description: |
-        Sets the member's status to `inactive`. Inactive members cannot borrow or reserve.
-        Requires role `librarian` or `admin`. Fails with `409` if the member is already
-        inactive, has books on loan, or has unpaid fines.
-      security:
-        - bearerAuth: []
+      summary: Deactivate a member (librarians only)
+      description: Sets `isActive` to false. Inactive members cannot borrow or reserve.
       responses:
         '200':
-          description: The deactivated member.
+          description: Member deactivated
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Member'
               example:
-                member_id: mem_0001
-                registration_number: CS/0001/2022
-                full_name: Jane Example
-                email: jane@example.com
-                phone_number: '0712345678'
-                member_type: student
-                department: Computer Science
-                status: inactive
-                created_at: '2026-12-03T08:06:42Z'
-                updated_at: '2026-12-10T09:00:00Z'
-                deactivated_at: '2026-12-10T09:00:00Z'
+                id: 1
+                regNo: CS/0001/2022
+                fullName: Test Student
+                email: student@example.com
+                phone: '0700000000'
+                memberType: student
+                isActive: false
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: Member is already inactive, has books on loan, or has unpaid fines.
+          description: Member is already inactive, has books on loan, or has unpaid fines
           content:
             application/json:
               schema:
@@ -324,7 +264,6 @@ paths:
               example:
                 code: CONFLICT
                 message: Member still has books on loan
-        '500': { $ref: '#/components/responses/InternalError' }
 
 components:
   securitySchemes:
@@ -332,199 +271,140 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: |
-        JWT access token from the Auth module (B6). Every operation requires it EXCEPT
-        student self-registration (`POST /members` with `member_type: student`), which is
-        public on purpose (see that operation). Other operations expose personal data.
+      description: JWT from POST /auth/login. Every operation here requires it except student self-registration.
   parameters:
-    MemberId:
-      name: member_id
-      in: path
-      required: true
-      description: Unique identifier of the member.
-      schema:
-        type: string
-        minLength: 1
-        maxLength: 50
-        example: mem_0001
     Page:
       name: page
       in: query
-      description: Page number, starting at 1.
       schema:
         type: integer
         minimum: 1
         default: 1
-    PageSize:
-      name: page_size
+    Limit:
+      name: limit
       in: query
-      description: Items per page.
       schema:
         type: integer
         minimum: 1
         maximum: 100
         default: 20
+    MemberId:
+      name: memberId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
   schemas:
     MemberType:
       type: string
       enum: [student, staff]
-    MemberStatus:
-      type: string
-      enum: [active, inactive]
-    Member:
+    MemberInput:
       type: object
-      required:
-        - member_id
-        - registration_number
-        - full_name
-        - email
-        - member_type
-        - status
-        - created_at
-        - updated_at
-      properties:
-        member_id:
-          type: string
-          readOnly: true
-          example: mem_0001
-        registration_number:
-          type: string
-          description: Student registration number (e.g. CS/0001/2022) or staff number.
-          minLength: 3
-          maxLength: 30
-        full_name:
-          type: string
-          minLength: 2
-          maxLength: 100
-        email:
-          type: string
-          format: email
-          maxLength: 254
-        phone_number:
-          type: string
-          nullable: true
-          description: Kenyan mobile number, e.g. 0712345678 or +254712345678.
-          pattern: '^(\+?254|0)[17][0-9]{8}$'
-        member_type:
-          $ref: '#/components/schemas/MemberType'
-        department:
-          type: string
-          nullable: true
-          maxLength: 100
-        status:
-          $ref: '#/components/schemas/MemberStatus'
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
-          description: ISO 8601, UTC.
-        updated_at:
-          type: string
-          format: date-time
-          readOnly: true
-        deactivated_at:
-          type: string
-          format: date-time
-          nullable: true
-          readOnly: true
-    MemberCreate:
-      type: object
-      required: [registration_number, full_name, email, member_type]
+      required: [regNo, fullName, email, memberType, password]
       additionalProperties: false
       properties:
-        registration_number:
+        regNo:
           type: string
-          minLength: 3
           maxLength: 30
-        full_name:
+          example: CS/0001/2022
+        fullName:
           type: string
           minLength: 2
-          maxLength: 100
+          maxLength: 150
         email:
           type: string
           format: email
-          maxLength: 254
-        phone_number:
+        phone:
           type: string
           pattern: '^(\+?254|0)[17][0-9]{8}$'
-        member_type:
+          example: '0700000000'
+        memberType:
           $ref: '#/components/schemas/MemberType'
-        department:
+        password:
           type: string
-          maxLength: 100
-    MemberUpdate:
+          format: password
+          minLength: 8
+          writeOnly: true
+    MemberPatch:
       type: object
       additionalProperties: false
       minProperties: 1
       properties:
-        full_name:
+        fullName:
           type: string
           minLength: 2
-          maxLength: 100
+          maxLength: 150
         email:
           type: string
           format: email
-          maxLength: 254
-        phone_number:
+        phone:
           type: string
           pattern: '^(\+?254|0)[17][0-9]{8}$'
-        department:
-          type: string
-          maxLength: 100
-    Pagination:
+    Member:
       type: object
-      required: [page, page_size, total_items, total_pages]
+      required: [id, regNo, fullName, email, memberType, isActive]
       properties:
-        page: { type: integer, minimum: 1 }
-        page_size: { type: integer, minimum: 1 }
-        total_items: { type: integer, minimum: 0 }
-        total_pages: { type: integer, minimum: 0 }
+        id:
+          type: integer
+          example: 1
+        regNo:
+          type: string
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        memberType:
+          $ref: '#/components/schemas/MemberType'
+        isActive:
+          type: boolean
+          example: true
+    PageMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 134
     MemberList:
       type: object
-      required: [data, pagination]
       properties:
         data:
           type: array
           items:
             $ref: '#/components/schemas/Member'
-        pagination:
-          $ref: '#/components/schemas/Pagination'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
     Error:
       type: object
       required: [code, message]
       properties:
         code:
           type: string
-          example: VALIDATION_ERROR
+          example: NOT_FOUND
         message:
           type: string
-        request_id:
-          type: string
-          description: Correlation ID for tracing in server logs.
-          example: 3f2b8c1e-9d4a-4c55-8a1e-2f7d6b9a0c11
-        details:
-          type: array
-          items:
-            type: object
-            required: [field, issue]
-            properties:
-              field: { type: string, example: email }
-              issue: { type: string, example: must be a valid email }
+          example: Member 99 was not found
   responses:
     BadRequest:
-      description: Invalid or missing request data.
+      description: The request is invalid
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
           example:
             code: VALIDATION_ERROR
-            message: Missing required fields
-            details:
-              - field: email
-                issue: required
+            message: email is required
     Unauthorized:
-      description: Missing, expired or invalid JWT.
+      description: Missing or invalid token
       content:
         application/json:
           schema:
@@ -533,7 +413,7 @@ components:
             code: UNAUTHORIZED
             message: Missing or invalid token
     Forbidden:
-      description: The authenticated user's role does not allow this action.
+      description: You are not allowed to do this
       content:
         application/json:
           schema:
@@ -541,8 +421,17 @@ components:
           example:
             code: FORBIDDEN
             message: You do not have permission
+    NotFound:
+      description: The member does not exist
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: NOT_FOUND
+            message: Member 99 was not found
     TooManyRequests:
-      description: Too many requests from this client; try again later.
+      description: Too many registration attempts from this client
       content:
         application/json:
           schema:
@@ -550,39 +439,12 @@ components:
           example:
             code: TOO_MANY_REQUESTS
             message: Too many registration attempts. Try again later
-    BadGateway:
-      description: The student registry (B8) is unreachable or returned an invalid response.
+    ServiceUnavailable:
+      description: The student registry is temporarily unavailable
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
           example:
-            code: PROVIDER_UNAVAILABLE
-            message: Unable to reach the student registry at this time
-    GatewayTimeout:
-      description: The student registry did not respond within the timeout.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          example:
-            code: PROVIDER_TIMEOUT
-            message: The student registry did not respond in time
-    NotFound:
-      description: No member with this member_id.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          example:
-            code: NOT_FOUND
-            message: Member not found
-    InternalError:
-      description: Unexpected server error.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          example:
-            code: INTERNAL_ERROR
-            message: Something went wrong
+            code: SERVICE_UNAVAILABLE
+            message: The student registry is unavailable. Try again later
