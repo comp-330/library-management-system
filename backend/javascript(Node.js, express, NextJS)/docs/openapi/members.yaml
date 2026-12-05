@@ -26,7 +26,8 @@ info:
        A member (role `member`) may only read or update their own record (JWT `member_id`
        must equal the path `member_id`); `librarian` and `admin` may access any member.
     7. Pagination uses `page` and `page_size`; the final shared pattern will be agreed centrally.
-    8. The error schema below is a placeholder until the central schema is agreed.
+    8. The error schema is flat (`code`, `message`, optional `request_id` and `details`), matching the
+       External Integrations draft (B8), until the central schema is agreed.
     9. All date-times are ISO 8601 in UTC, e.g. `2026-12-03T08:06:42Z`.
 
     ### Open questions
@@ -174,6 +175,8 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
         '409':
           description: A member with this registration number or email already exists.
           content:
@@ -181,9 +184,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                error:
-                  code: CONFLICT
-                  message: A member with this registration number already exists
+                code: CONFLICT
+                message: A member with this registration number already exists
         '422':
           description: The student registry could not verify this registration number.
           content:
@@ -191,9 +193,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                error:
-                  code: NOT_ENROLLED
-                  message: Student registry could not verify this registration number
+                code: NOT_ENROLLED
+                message: Student registry could not verify this registration number
         '500': { $ref: '#/components/responses/InternalError' }
 
   /members/{member_id}:
@@ -321,9 +322,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
-                error:
-                  code: CONFLICT
-                  message: Member still has books on loan
+                code: CONFLICT
+                message: Member still has books on loan
         '500': { $ref: '#/components/responses/InternalError' }
 
 components:
@@ -491,25 +491,25 @@ components:
           $ref: '#/components/schemas/Pagination'
     Error:
       type: object
-      required: [error]
+      required: [code, message]
       properties:
-        error:
-          type: object
-          required: [code, message]
-          properties:
-            code:
-              type: string
-              example: VALIDATION_ERROR
-            message:
-              type: string
-            details:
-              type: array
-              items:
-                type: object
-                required: [field, issue]
-                properties:
-                  field: { type: string, example: email }
-                  issue: { type: string, example: must be a valid email }
+        code:
+          type: string
+          example: VALIDATION_ERROR
+        message:
+          type: string
+        request_id:
+          type: string
+          description: Correlation ID for tracing in server logs.
+          example: 3f2b8c1e-9d4a-4c55-8a1e-2f7d6b9a0c11
+        details:
+          type: array
+          items:
+            type: object
+            required: [field, issue]
+            properties:
+              field: { type: string, example: email }
+              issue: { type: string, example: must be a valid email }
   responses:
     BadRequest:
       description: Invalid or missing request data.
@@ -518,12 +518,11 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
           example:
-            error:
-              code: VALIDATION_ERROR
-              message: Missing required fields
-              details:
-                - field: email
-                  issue: required
+            code: VALIDATION_ERROR
+            message: Missing required fields
+            details:
+              - field: email
+                issue: required
     Unauthorized:
       description: Missing, expired or invalid JWT.
       content:
@@ -531,9 +530,8 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
           example:
-            error:
-              code: UNAUTHORIZED
-              message: Missing or invalid token
+            code: UNAUTHORIZED
+            message: Missing or invalid token
     Forbidden:
       description: The authenticated user's role does not allow this action.
       content:
@@ -541,9 +539,8 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
           example:
-            error:
-              code: FORBIDDEN
-              message: You do not have permission
+            code: FORBIDDEN
+            message: You do not have permission
     TooManyRequests:
       description: Too many requests from this client; try again later.
       content:
@@ -551,9 +548,26 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
           example:
-            error:
-              code: TOO_MANY_REQUESTS
-              message: Too many registration attempts. Try again later
+            code: TOO_MANY_REQUESTS
+            message: Too many registration attempts. Try again later
+    BadGateway:
+      description: The student registry (B8) is unreachable or returned an invalid response.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: PROVIDER_UNAVAILABLE
+            message: Unable to reach the student registry at this time
+    GatewayTimeout:
+      description: The student registry did not respond within the timeout.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: PROVIDER_TIMEOUT
+            message: The student registry did not respond in time
     NotFound:
       description: No member with this member_id.
       content:
@@ -561,9 +575,8 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
           example:
-            error:
-              code: NOT_FOUND
-              message: Member not found
+            code: NOT_FOUND
+            message: Member not found
     InternalError:
       description: Unexpected server error.
       content:
@@ -571,6 +584,5 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
           example:
-            error:
-              code: INTERNAL_ERROR
-              message: Something went wrong
+            code: INTERNAL_ERROR
+            message: Something went wrong
