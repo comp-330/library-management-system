@@ -1,0 +1,593 @@
+openapi: 3.0.3
+info:
+  title: Kisii University Library API - External Integrations Module
+  description: Endpoints for verifying student eligibility against the university student registry, looking up book metadata via external ISBN providers, and initiating, confirming and reconciling library fine payments via the Safaricom M-Pesa Daraja API.
+  version: 1.1.0
+servers:
+  - url: http://localhost:3000/v1
+    description: Local development server
+tags:
+  - name: External Integrations
+    description: Student registry verification, ISBN metadata lookup, and M-Pesa payment endpoints.
+security:
+  - bearerAuth: []
+paths:
+  /integrations/students/verify:
+    post:
+      tags:
+        - External Integrations
+      operationId: verifyStudentRegistry
+      summary: Verify student enrollment and library clearance
+      description: Queries the Kisii University student registry with a registration number to confirm active enrollment and borrowing eligibility before a library member account is created or activated. Restricted to librarian and admin roles. Rate limited to prevent registry enumeration. The registration number is sent in the body because it contains slashes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StudentVerificationInput'
+            example:
+              registrationNumber: IN13/00124/22
+      responses:
+        '200':
+          description: Student record retrieved from the university registry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentVerificationResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+
+  /integrations/books/isbn/{isbn}:
+    parameters:
+      - $ref: '#/components/parameters/Isbn'
+    get:
+      tags:
+        - External Integrations
+      operationId: lookupBookByIsbn
+      summary: Look up book metadata by ISBN
+      description: Fetches bibliographic details (title, authors, publisher, publication year, page count, cover image) from an external ISBN provider such as Open Library or Google Books to assist librarians when cataloguing. Hyphens and spaces are stripped and the ISBN checksum is validated server-side. If the primary provider fails, the server may fall back to a secondary provider, and the provider used is reported in sourceProvider.
+      responses:
+        '200':
+          description: Bibliographic metadata for the requested ISBN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IsbnBookMetadata'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+
+  /integrations/payments/mpesa/stkpush:
+    post:
+      tags:
+        - External Integrations
+      operationId: initiateMpesaStkPush
+      summary: Initiate M-Pesa STK Push payment
+      description: Triggers a Lipa Na M-Pesa Online (STK Push) prompt on a member's phone to settle a library fine or lost-book charge. BusinessShortCode, passkey, timestamp, password and CallBackURL are server-side configuration and are never accepted from the client. The server obtains and caches the Daraja OAuth token, derives the 12-character Daraja AccountReference from the fine, and uses the outstanding balance of the fine as the authoritative amount ceiling. Returns 409 if the fine is already settled or has a pending STK Push.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Client-generated unique key. A repeated request with the same key returns the original response instead of sending a second prompt.
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MpesaStkPushInput'
+            example:
+              phoneNumber: '254712345678'
+              amount: 150
+              fineId: FN-000123
+              transactionDesc: Library fine
+      responses:
+        '202':
+          description: STK Push request accepted by Safaricom Daraja. The final outcome arrives via the callback or the status endpoint.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MpesaStkPushResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+
+  /integrations/payments/mpesa/callback/{callbackToken}:
+    parameters:
+      - $ref: '#/components/parameters/CallbackToken'
+    post:
+      tags:
+        - External Integrations
+      operationId: receiveMpesaCallback
+      summary: Receive M-Pesa STK Push payment confirmation callback
+      description: Webhook invoked asynchronously by Safaricom Daraja when a customer completes, cancels or times out on an STK Push prompt. The secret callbackToken is part of the registered CallBackURL, and the source IP may additionally be checked against the Safaricom allowlist. Processing is idempotent on CheckoutRequestID, so duplicate deliveries do not double-apply. A fine is marked paid only when ResultCode is 0, using the receipt number and amount from CallbackMetadata. The server should always acknowledge valid callbacks with 200 so Daraja does not retry.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MpesaCallbackPayload'
+            examples:
+              success:
+                summary: Payment completed
+                value:
+                  Body:
+                    stkCallback:
+                      MerchantRequestID: 29115-34620561-1
+                      CheckoutRequestID: ws_CO_191220191020363925
+                      ResultCode: 0
+                      ResultDesc: The service request is processed successfully.
+                      CallbackMetadata:
+                        Item:
+                          - Name: Amount
+                            Value: 150
+                          - Name: MpesaReceiptNumber
+                            Value: NLJ7RT61SV
+                          - Name: TransactionDate
+                            Value: 20261205141530
+                          - Name: PhoneNumber
+                            Value: 254712345678
+              cancelled:
+                summary: Cancelled by the customer
+                value:
+                  Body:
+                    stkCallback:
+                      MerchantRequestID: 29115-34620561-1
+                      CheckoutRequestID: ws_CO_191220191020363925
+                      ResultCode: 1032
+                      ResultDesc: Request cancelled by user
+      responses:
+        '200':
+          description: Callback acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MpesaCallbackAck'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /integrations/payments/mpesa/status/{checkoutRequestId}:
+    parameters:
+      - $ref: '#/components/parameters/CheckoutRequestId'
+    get:
+      tags:
+        - External Integrations
+      operationId: getMpesaPaymentStatus
+      summary: Get M-Pesa payment status
+      description: Returns the current payment status recorded by the library server. With refresh=true, and while the payment is still pending, the server calls the Daraja STK Push Query API to reconcile lost or delayed callbacks before responding.
+      parameters:
+        - name: refresh
+          in: query
+          required: false
+          description: Query Daraja directly to reconcile a pending payment
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Current payment status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MpesaPaymentStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '504':
+          $ref: '#/components/responses/GatewayTimeout'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Isbn:
+      name: isbn
+      in: path
+      required: true
+      description: A valid ISBN-10 or ISBN-13. Hyphens and spaces are allowed and stripped by the server.
+      schema:
+        type: string
+        pattern: '^(?:\d[- ]?){9}[\dXx]$|^(?:\d[- ]?){12}\d$'
+        example: 978-0-13-235088-4
+    CallbackToken:
+      name: callbackToken
+      in: path
+      required: true
+      description: Secret token configured in the CallBackURL registered with Daraja
+      schema:
+        type: string
+        minLength: 32
+        maxLength: 128
+    CheckoutRequestId:
+      name: checkoutRequestId
+      in: path
+      required: true
+      description: CheckoutRequestID returned when the STK Push was initiated
+      schema:
+        type: string
+        example: ws_CO_191220191020363925
+  responses:
+    BadRequest:
+      description: The request is invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: The caller's role does not permit this action, or the callback token is invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: The requested record (student, ISBN, fine or payment) was not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The request conflicts with the current payment state, for example a settled fine or a pending STK Push
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BadGateway:
+      description: Upstream provider (University Registry, ISBN service or Safaricom Daraja) is unreachable or returned an invalid response
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    GatewayTimeout:
+      description: Upstream provider did not respond within the configured timeout
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          example: PROVIDER_UNAVAILABLE
+        message:
+          type: string
+          example: Unable to reach external provider at this time
+        requestId:
+          type: string
+          description: Correlation ID for tracing in server logs
+          example: 3f2b8c1e-9d4a-4c55-8a1e-2f7d6b9a0c11
+
+    StudentVerificationInput:
+      type: object
+      required:
+        - registrationNumber
+      properties:
+        registrationNumber:
+          type: string
+          pattern: '^[A-Z]{1,4}\d{1,3}/\d{3,6}/\d{2}$'
+          description: Official Kisii University student registration number
+          example: IN13/00124/22
+
+    StudentVerificationResult:
+      type: object
+      required:
+        - registrationNumber
+        - fullName
+        - faculty
+        - enrollmentStatus
+        - isEligibleToBorrow
+      properties:
+        registrationNumber:
+          type: string
+          example: IN13/00124/22
+        fullName:
+          type: string
+          example: Faith Nyaboke
+        faculty:
+          type: string
+          example: School of Information Science and Technology
+        programme:
+          type: string
+          example: Bachelor of Science in Software Engineering
+        academicYear:
+          type: string
+          example: 2026/2027
+        enrollmentStatus:
+          type: string
+          enum:
+            - active
+            - suspended
+            - graduated
+            - deferred
+          example: active
+        isEligibleToBorrow:
+          type: boolean
+          description: True only if the student is actively enrolled and has no disciplinary or administrative holds
+          example: true
+        ineligibilityReason:
+          type: string
+          nullable: true
+          description: Present when isEligibleToBorrow is false
+          example: null
+        verifiedAt:
+          type: string
+          format: date-time
+          example: '2026-12-05T11:12:00Z'
+
+    IsbnBookMetadata:
+      type: object
+      required:
+        - isbn
+        - title
+        - authors
+      properties:
+        isbn:
+          type: string
+          description: Normalised ISBN-13 without hyphens
+          example: '9780132350884'
+        title:
+          type: string
+          example: 'Clean Code: A Handbook of Agile Software Craftsmanship'
+        authors:
+          type: array
+          items:
+            type: string
+          example:
+            - Robert C. Martin
+        publisher:
+          type: string
+          nullable: true
+          example: Prentice Hall
+        publishedYear:
+          type: integer
+          nullable: true
+          example: 2008
+        pageCount:
+          type: integer
+          nullable: true
+          example: 464
+        coverUrl:
+          type: string
+          format: uri
+          nullable: true
+          example: https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg
+        sourceProvider:
+          type: string
+          description: Upstream provider that supplied the record
+          example: OpenLibrary
+
+    MpesaStkPushInput:
+      type: object
+      required:
+        - phoneNumber
+        - amount
+        - fineId
+      properties:
+        phoneNumber:
+          type: string
+          pattern: '^254(7|1)\d{8}$'
+          description: Safaricom subscriber number in international format without plus sign
+          example: '254712345678'
+        amount:
+          type: integer
+          minimum: 1
+          description: Amount in Kenyan Shillings (KES). Must not exceed the outstanding balance of the fine.
+          example: 150
+        fineId:
+          type: string
+          maxLength: 12
+          description: Library fine or lost-book charge being paid. The server uses it as the Daraja AccountReference.
+          example: FN-000123
+        transactionDesc:
+          type: string
+          maxLength: 13
+          description: Short description shown on the prompt. Daraja limits it to 13 characters.
+          example: Library fine
+
+    MpesaStkPushResponse:
+      type: object
+      required:
+        - merchantRequestId
+        - checkoutRequestId
+        - responseCode
+        - customerMessage
+      properties:
+        merchantRequestId:
+          type: string
+          example: 29115-34620561-1
+        checkoutRequestId:
+          type: string
+          example: ws_CO_191220191020363925
+        responseCode:
+          type: string
+          description: '"0" means Daraja accepted the request'
+          example: '0'
+        responseDescription:
+          type: string
+          example: Success. Request accepted for processing
+        customerMessage:
+          type: string
+          example: Success. Request accepted for processing
+        status:
+          type: string
+          enum:
+            - pending
+          example: pending
+
+    MpesaCallbackPayload:
+      type: object
+      required:
+        - Body
+      properties:
+        Body:
+          type: object
+          required:
+            - stkCallback
+          properties:
+            stkCallback:
+              type: object
+              required:
+                - MerchantRequestID
+                - CheckoutRequestID
+                - ResultCode
+                - ResultDesc
+              properties:
+                MerchantRequestID:
+                  type: string
+                CheckoutRequestID:
+                  type: string
+                ResultCode:
+                  type: integer
+                  description: 0 is success, 1032 is cancelled by user, 1037 is timeout, 1 is insufficient funds
+                  example: 0
+                ResultDesc:
+                  type: string
+                CallbackMetadata:
+                  type: object
+                  description: Present only when ResultCode is 0
+                  properties:
+                    Item:
+                      type: array
+                      items:
+                        type: object
+                        required:
+                          - Name
+                        properties:
+                          Name:
+                            type: string
+                            example: MpesaReceiptNumber
+                          Value:
+                            oneOf:
+                              - type: string
+                              - type: number
+
+    MpesaCallbackAck:
+      type: object
+      required:
+        - ResultCode
+        - ResultDesc
+      properties:
+        ResultCode:
+          type: integer
+          example: 0
+        ResultDesc:
+          type: string
+          example: Accepted
+
+    MpesaPaymentStatus:
+      type: object
+      required:
+        - checkoutRequestId
+        - fineId
+        - status
+        - amount
+      properties:
+        checkoutRequestId:
+          type: string
+          example: ws_CO_191220191020363925
+        fineId:
+          type: string
+          example: FN-000123
+        status:
+          type: string
+          enum:
+            - pending
+            - paid
+            - failed
+            - cancelled
+            - timeout
+          example: paid
+        amount:
+          type: integer
+          example: 150
+        mpesaReceiptNumber:
+          type: string
+          nullable: true
+          example: NLJ7RT61SV
+        resultCode:
+          type: integer
+          nullable: true
+          example: 0
+        resultDesc:
+          type: string
+          nullable: true
+          example: The service request is processed successfully.
+        initiatedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
