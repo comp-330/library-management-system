@@ -1,0 +1,267 @@
+openapi: 3.0.3
+info:
+  title: Kisii University Library API - Reservations Module
+  description: Endpoints for creating, viewing and cancelling book reservations, and tracking reservation status and queue position.
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000/v1
+    description: Local development server.
+tags:
+  - name: Reservations
+    description: Reserve books and manage reservation status.
+security:
+  - bearerAuth: []
+paths:
+  /reservations:
+    get:
+      tags:
+        - Reservations
+      operationId: listReservations
+      summary: List reservations
+      description: A member sees only their own reservations. A librarian sees all reservations.
+      parameters:
+        - name: status
+          in: query
+          description: Show only reservations with this status
+          schema:
+            type: string
+            enum:
+              - waiting
+              - ready
+              - fulfilled
+              - cancelled
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: A page of reservations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags:
+        - Reservations
+      operationId: createReservation
+      summary: Reserve a book
+      description: Reserves a book that has no copies available right now. The member is taken from the login token, so it is not sent in the request. The new reservation joins the end of the waiting queue for that book.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservationInput'
+            example:
+              bookId: 12
+      responses:
+        '201':
+          description: Reservation created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reservation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The book is available to borrow now, or the member already has an active reservation for it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /reservations/{reservationId}:
+    parameters:
+      - $ref: '#/components/parameters/ReservationId'
+    get:
+      tags:
+        - Reservations
+      operationId: getReservation
+      summary: Get one reservation
+      description: Shows one reservation, including its status and queue position. A member can only see their own reservation. A librarian can see any.
+      responses:
+        '200':
+          description: The reservation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reservation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+        - Reservations
+      operationId: cancelReservation
+      summary: Cancel a reservation
+      description: Cancels a reservation that is still waiting or ready. A member can only cancel their own reservation. A librarian can cancel any. Everyone behind it in the queue moves up one place.
+      responses:
+        '204':
+          description: Reservation cancelled
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The reservation is already fulfilled or cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    ReservationId:
+      name: reservationId
+      in: path
+      required: true
+      description: The ID of the reservation
+      schema:
+        type: integer
+        minimum: 1
+        example: 42
+  responses:
+    BadRequest:
+      description: The request is invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: You are not allowed to do this
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: The resource does not exist
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The request conflicts with the current state (for example a duplicate)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          example: NOT_FOUND
+        message:
+          type: string
+          example: Reservation 99 was not found
+    PageMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 134
+    ReservationInput:
+      type: object
+      required:
+        - bookId
+      properties:
+        bookId:
+          type: integer
+          minimum: 1
+          description: The book the member wants to reserve
+          example: 12
+    Reservation:
+      type: object
+      required:
+        - id
+        - bookId
+        - memberId
+        - status
+      properties:
+        id:
+          type: integer
+          example: 42
+        bookId:
+          type: integer
+          example: 12
+        memberId:
+          type: integer
+          example: 7
+        reservedAt:
+          type: string
+          format: date-time
+          example: '2026-12-04T09:30:00Z'
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-12-11T09:30:00Z'
+        queuePosition:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Place in the waiting line for this book (1 = next in line)
+          example: 3
+        status:
+          type: string
+          enum:
+            - waiting
+            - ready
+            - fulfilled
+            - cancelled
+          example: waiting
+    ReservationList:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reservation'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
