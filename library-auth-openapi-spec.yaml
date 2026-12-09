@@ -1,0 +1,306 @@
+openapi: 3.0.3
+info:
+  title: Kisii University Library Authentication API
+  version: 1.0.0
+  description: >
+    Authentication-only API contract. The backend serves these endpoints under
+    both /v1/auth and /api/auth. Successful registration and login set an
+    HTTP-only JWT cookie; protected endpoints also accept a Bearer token.
+
+servers:
+  - url: http://localhost:3000/v1
+    description: Versioned API
+  - url: http://localhost:3000/api
+    description: API compatibility prefix
+
+tags:                                           
+  - name: Authentication
+    description: Member registration and session management
+
+paths:
+  /auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register a library member account
+      description: >
+        Creates a member account and starts a session. The role is assigned
+        by the server and cannot be set in this request.
+      operationId: registerMember
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Member registered and authenticated
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                success: true
+                message: Member registered successfully.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Authenticate a member
+      description: Sets an HTTP-only JWT cookie after successful authentication.
+      operationId: loginMember
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successfully authenticated
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                success: true
+                message: Login successful.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Revoke the current session
+      description: Revokes the session and clears the token cookie.
+      operationId: logoutMember
+      security:
+        - CookieAuth: []
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Session revoked successfully
+          headers:
+            Set-Cookie:
+              description: Clears the token cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+              example:
+                success: true
+                message: Logout successful.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get the authenticated member profile
+      description: The password and password hash are never returned.
+      operationId: getCurrentMember
+      security:
+        - CookieAuth: []
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Current member profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentMemberResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    CookieAuth:
+      type: apiKey
+      in: cookie
+      name: token
+
+  headers:
+    SessionCookie:
+      description: >
+        HTTP-only JWT session cookie, valid for 7 days. SameSite=Lax; Secure
+        is enabled in production.
+      schema:
+        type: string
+
+  schemas:
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [fname, lname, email, password]
+      properties:
+        fname:
+          type: string
+          minLength: 1
+          description: First name; leading and trailing whitespace is trimmed.
+        lname:
+          type: string
+          minLength: 1
+          description: Last name; leading and trailing whitespace is trimmed.
+        email:
+          type: string
+          format: email
+          description: Email is normalized to lowercase.
+        password:
+          type: string
+          minLength: 8
+          description: At least 8 characters and no more than 72 UTF-8 bytes.
+        phone:
+          type: string
+          nullable: true
+        regNo:
+          type: string
+          minLength: 3
+          maxLength: 30
+          pattern: '^[A-Za-z0-9/-]{3,30}$'
+          description: Optional registration number; stored uppercase.
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 1
+
+    MessageResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+
+    ErrorResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+
+    CurrentMemberResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [id, fname, lname, email, role, memberType, enrollmentStatus]
+          properties:
+            id:
+              type: string
+            fname:
+              type: string
+            lname:
+              type: string
+            email:
+              type: string
+              format: email
+            phone:
+              type: string
+              nullable: true
+            role:
+              type: string
+              enum: [MEMBER, LIBRARIAN, ADMIN]
+            regNo:
+              type: string
+              nullable: true
+            memberType:
+              type: string
+              enum: [STUDENT, STAFF]
+            enrollmentStatus:
+              type: string
+              enum: [UNVERIFIED, VERIFIED, INACTIVE]
+
+  responses:
+    BadRequest:
+      description: Request fields are missing or invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Credentials are invalid or authentication is missing, expired, or revoked
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: The member account is not active
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: An account already exists for the email address
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServiceUnavailable:
+      description: Authentication is not configured
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServerError:
+      description: The authentication request could not be completed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
