@@ -1,0 +1,1142 @@
+openapi: 3.0.3
+
+info:
+  title: Kisii University Library Management System - Books API
+  version: 0.1.0
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  description: |
+    Module B1: Books API.
+
+    This module owns the book catalogue, author catalogue and category catalogue.
+    It provides public catalogue reads and authenticated catalogue management.
+
+    Design assumptions requiring group approval:
+    1. Book, author and catalogue read operations are public.
+    2. Create, update and delete operations require a JWT belonging to a user
+       with the librarian or admin role. B6 must define the final role claim.
+    3. A book must have at least one author and one category.
+    4. ISBN is optional, but when supplied it must be unique after removing
+       hyphens and ignoring letter case.
+    5. available_copies is read-only through B1. The loan and reservation
+       workflows update it. B3 and B4 must agree when availability changes.
+    6. DELETE permanently removes a book only when it has no current or
+       historical loan or reservation references. Otherwise, return 409.
+    7. An author or category cannot be deleted while referenced by a book.
+    8. A create or update request containing an unknown author_id or category_id
+       returns 422 with an invalid_reference error.
+    9. Category names are unique using case-insensitive comparison.
+    10. All date-time values are ISO 8601/RFC 3339 values in UTC, using the Z
+        suffix. publication_date is an ISO 8601 calendar date without a timezone.
+
+    Pagination convention:
+    - page starts at 1.
+    - page_size defaults to 20 and cannot exceed 100.
+    - List responses contain items and pagination.
+    - total_pages is 0 when total_items is 0.
+
+    Shared error, pagination and security components are included so this file
+    validates independently. They must be reconciled with the central shared
+    components during master-specification consolidation.
+
+  contact:
+    name: Kisii University Library Backend Team - Module B1
+
+servers:
+  - url: /v1
+    description: Version 1 relative base path; replace with the central server entry during consolidation.
+
+tags:
+  - name: books
+    description: Book catalogue search and management.
+  - name: authors
+    description: Author catalogue management.
+  - name: categories
+    description: Book category catalogue management.
+
+security:
+  - bearer_auth: []
+
+paths:
+  /books:
+    get:
+      tags:
+        - books
+      summary: List and search books
+      description: |
+        Returns a paginated book catalogue.
+
+        search performs a case-insensitive search across title, subtitle, ISBN,
+        publisher and author names. Filters are combined with logical AND.
+        Setting available_only to true returns only books where
+        available_copies is greater than zero.
+
+        Results are ordered by title ascending unless a different central
+        ordering convention is approved.
+      operationId: list_books
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/page_size"
+        - name: search
+          in: query
+          required: false
+          description: Case-insensitive catalogue search text.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+          example: Achebe
+        - name: category_id
+          in: query
+          required: false
+          description: Return books assigned to this category.
+          schema:
+            type: string
+            format: uuid
+        - name: author_id
+          in: query
+          required: false
+          description: Return books assigned to this author.
+          schema:
+            type: string
+            format: uuid
+        - name: language
+          in: query
+          required: false
+          description: Filter by two-letter ISO 639-1 language code.
+          schema:
+            type: string
+            pattern: "^[a-z]{2}$"
+          example: en
+        - name: available_only
+          in: query
+          required: false
+          description: Return only books with at least one available copy.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Books retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/book_list"
+        "400":
+          $ref: "#/components/responses/bad_request"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+    post:
+      tags:
+        - books
+      summary: Add a book
+      description: |
+        Creates a book catalogue record.
+
+        available_copies is initialised to total_copies. The supplied author and
+        category identifiers must reference existing records.
+      operationId: create_book
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/book_input"
+      responses:
+        "201":
+          description: Book created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/book"
+        "400":
+          $ref: "#/components/responses/bad_request"
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "403":
+          $ref: "#/components/responses/forbidden"
+        "409":
+          $ref: "#/components/responses/conflict"
+        "422":
+          $ref: "#/components/responses/unprocessable_entity"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+  /books/{book_id}:
+    get:
+      tags:
+        - books
+      summary: Retrieve a book
+      operationId: get_book
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/book_id"
+      responses:
+        "200":
+          description: Book retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/book"
+        "404":
+          $ref: "#/components/responses/not_found"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+    put:
+      tags:
+        - books
+      summary: Replace a book
+      description: |
+        Fully replaces the editable fields of a book.
+
+        Omitted optional fields are cleared. available_copies is not replaced by
+        this operation. Reducing total_copies below the number of copies currently
+        unavailable must be rejected with 422.
+      operationId: replace_book
+      parameters:
+        - $ref: "#/components/parameters/book_id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/book_input"
+      responses:
+        "200":
+          description: Book replaced successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/book"
+        "400":
+          $ref: "#/components/responses/bad_request"
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "403":
+          $ref: "#/components/responses/forbidden"
+        "404":
+          $ref: "#/components/responses/not_found"
+        "409":
+          $ref: "#/components/responses/conflict"
+        "422":
+          $ref: "#/components/responses/unprocessable_entity"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+    patch:
+      tags:
+        - books
+      summary: Update selected book fields
+      description: |
+        Partially updates a book. Only supplied fields are changed.
+
+        At least one editable field must be supplied. book_id, available_copies,
+        created_at and updated_at cannot be changed through this operation.
+      operationId: update_book
+      parameters:
+        - $ref: "#/components/parameters/book_id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/book_patch"
+      responses:
+        "200":
+          description: Book updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/book"
+        "400":
+          $ref: "#/components/responses/bad_request"
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "403":
+          $ref: "#/components/responses/forbidden"
+        "404":
+          $ref: "#/components/responses/not_found"
+        "409":
+          $ref: "#/components/responses/conflict"
+        "422":
+          $ref: "#/components/responses/unprocessable_entity"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+    delete:
+      tags:
+        - books
+      summary: Remove a book
+      description: |
+        Permanently removes a book only when it has no current or historical
+        loan or reservation references. Returns 409 with code book_in_use when
+        deletion is not permitted.
+      operationId: delete_book
+      parameters:
+        - $ref: "#/components/parameters/book_id"
+      responses:
+        "204":
+          description: Book deleted successfully; no response body.
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "403":
+          $ref: "#/components/responses/forbidden"
+        "404":
+          $ref: "#/components/responses/not_found"
+        "409":
+          $ref: "#/components/responses/conflict"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+  /authors:
+    get:
+      tags:
+        - authors
+      summary: List and search authors
+      description: Returns a paginated author catalogue ordered by name ascending.
+      operationId: list_authors
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/page_size"
+        - name: search
+          in: query
+          required: false
+          description: Case-insensitive search by author name.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: Authors retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/author_list"
+        "400":
+          $ref: "#/components/responses/bad_request"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+    post:
+      tags:
+        - authors
+      summary: Add an author
+      operationId: create_author
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/author_input"
+      responses:
+        "201":
+          description: Author created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/author"
+        "400":
+          $ref: "#/components/responses/bad_request"
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "403":
+          $ref: "#/components/responses/forbidden"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+  /authors/{author_id}:
+    get:
+      tags:
+        - authors
+      summary: Retrieve an author
+      operationId: get_author
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/author_id"
+      responses:
+        "200":
+          description: Author retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/author"
+        "404":
+          $ref: "#/components/responses/not_found"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+    patch:
+      tags:
+        - authors
+      summary: Update an author
+      operationId: update_author
+      parameters:
+        - $ref: "#/components/parameters/author_id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/author_patch"
+      responses:
+        "200":
+          description: Author updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/author"
+        "400":
+          $ref: "#/components/responses/bad_request"
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "403":
+          $ref: "#/components/responses/forbidden"
+        "404":
+          $ref: "#/components/responses/not_found"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+    delete:
+      tags:
+        - authors
+      summary: Remove an author
+      description: Returns 409 with code author_in_use if any book references the author.
+      operationId: delete_author
+      parameters:
+        - $ref: "#/components/parameters/author_id"
+      responses:
+        "204":
+          description: Author deleted successfully; no response body.
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "403":
+          $ref: "#/components/responses/forbidden"
+        "404":
+          $ref: "#/components/responses/not_found"
+        "409":
+          $ref: "#/components/responses/conflict"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+  /categories:
+    get:
+      tags:
+        - categories
+      summary: List and search categories
+      description: Returns a paginated category catalogue ordered by name ascending.
+      operationId: list_categories
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/page_size"
+        - name: search
+          in: query
+          required: false
+          description: Case-insensitive search by category name.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: Categories retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/category_list"
+        "400":
+          $ref: "#/components/responses/bad_request"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+    post:
+      tags:
+        - categories
+      summary: Add a category
+      operationId: create_category
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/category_input"
+      responses:
+        "201":
+          description: Category created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/category"
+        "400":
+          $ref: "#/components/responses/bad_request"
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "403":
+          $ref: "#/components/responses/forbidden"
+        "409":
+          $ref: "#/components/responses/conflict"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+  /categories/{category_id}:
+    get:
+      tags:
+        - categories
+      summary: Retrieve a category
+      operationId: get_category
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/category_id"
+      responses:
+        "200":
+          description: Category retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/category"
+        "404":
+          $ref: "#/components/responses/not_found"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+    patch:
+      tags:
+        - categories
+      summary: Update a category
+      operationId: update_category
+      parameters:
+        - $ref: "#/components/parameters/category_id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/category_patch"
+      responses:
+        "200":
+          description: Category updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/category"
+        "400":
+          $ref: "#/components/responses/bad_request"
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "403":
+          $ref: "#/components/responses/forbidden"
+        "404":
+          $ref: "#/components/responses/not_found"
+        "409":
+          $ref: "#/components/responses/conflict"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+    delete:
+      tags:
+        - categories
+      summary: Remove a category
+      description: Returns 409 with code category_in_use if any book references the category.
+      operationId: delete_category
+      parameters:
+        - $ref: "#/components/parameters/category_id"
+      responses:
+        "204":
+          description: Category deleted successfully; no response body.
+        "401":
+          $ref: "#/components/responses/unauthorized"
+        "403":
+          $ref: "#/components/responses/forbidden"
+        "404":
+          $ref: "#/components/responses/not_found"
+        "409":
+          $ref: "#/components/responses/conflict"
+        "500":
+          $ref: "#/components/responses/internal_server_error"
+
+components:
+  securitySchemes:
+    bearer_auth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT access token issued through the B6 Authentication API.
+
+  parameters:
+    page:
+      name: page
+      in: query
+      required: false
+      description: One-based page number.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        default: 1
+
+    page_size:
+      name: page_size
+      in: query
+      required: false
+      description: Maximum number of records per page.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 20
+
+    book_id:
+      name: book_id
+      in: path
+      required: true
+      description: Book identifier.
+      schema:
+        type: string
+        format: uuid
+
+    author_id:
+      name: author_id
+      in: path
+      required: true
+      description: Author identifier.
+      schema:
+        type: string
+        format: uuid
+
+    category_id:
+      name: category_id
+      in: path
+      required: true
+      description: Category identifier.
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    bad_request:
+      description: Malformed JSON, invalid query parameters or field validation failure.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/error"
+          example:
+            code: validation_error
+            message: The request contains invalid fields.
+            details:
+              - field: title
+                message: title must not be blank.
+            request_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+
+    unauthorized:
+      description: Missing, expired or invalid JWT access token.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/error"
+          example:
+            code: unauthorized
+            message: A valid access token is required.
+            request_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+
+    forbidden:
+      description: Authenticated user does not have permission for this operation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/error"
+          example:
+            code: forbidden
+            message: Librarian or administrator permission is required.
+            request_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+
+    not_found:
+      description: The requested path resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/error"
+          example:
+            code: not_found
+            message: The requested resource was not found.
+            request_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+
+    conflict:
+      description: The operation conflicts with the current state or a uniqueness rule.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/error"
+          example:
+            code: conflict
+            message: The operation conflicts with an existing resource or reference.
+            request_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+
+    unprocessable_entity:
+      description: Valid JSON that violates a semantic rule or contains an invalid reference.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/error"
+          example:
+            code: invalid_reference
+            message: One or more referenced resources are invalid.
+            details:
+              - field: author_ids
+                message: A supplied author_id does not reference an existing author.
+            request_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+
+    internal_server_error:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/error"
+          example:
+            code: internal_server_error
+            message: An unexpected error occurred.
+            request_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+
+  schemas:
+    error:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable error code.
+          example: validation_error
+        message:
+          type: string
+          description: Human-readable summary safe to show to an API client.
+        details:
+          type: array
+          description: Optional field-level error information.
+          items:
+            $ref: "#/components/schemas/error_detail"
+        request_id:
+          type: string
+          format: uuid
+          description: Correlation identifier for troubleshooting.
+
+    error_detail:
+      type: object
+      additionalProperties: false
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+          description: Request field or query parameter associated with the error.
+        message:
+          type: string
+          description: Explanation of the field-level problem.
+
+    pagination:
+      type: object
+      additionalProperties: false
+      required:
+        - page
+        - page_size
+        - total_items
+        - total_pages
+      properties:
+        page:
+          type: integer
+          format: int32
+          minimum: 1
+        page_size:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+        total_items:
+          type: integer
+          format: int64
+          minimum: 0
+        total_pages:
+          type: integer
+          format: int32
+          minimum: 0
+
+    book:
+      type: object
+      additionalProperties: false
+      required:
+        - book_id
+        - title
+        - total_copies
+        - available_copies
+        - author_ids
+        - category_ids
+        - created_at
+        - updated_at
+      properties:
+        book_id:
+          type: string
+          format: uuid
+          readOnly: true
+        isbn:
+          type: string
+          minLength: 10
+          maxLength: 17
+          pattern: "^[0-9Xx-]+$"
+          description: ISBN-10 or ISBN-13; hyphens are permitted.
+          example: "9780385474542"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+          example: Things Fall Apart
+        subtitle:
+          type: string
+          maxLength: 300
+        description:
+          type: string
+          maxLength: 5000
+        publisher:
+          type: string
+          maxLength: 200
+        publication_date:
+          type: string
+          format: date
+          description: ISO 8601 calendar date.
+        edition:
+          type: string
+          maxLength: 50
+        language:
+          type: string
+          pattern: "^[a-z]{2}$"
+          description: Two-letter ISO 639-1 language code.
+          example: en
+        page_count:
+          type: integer
+          format: int32
+          minimum: 1
+        cover_image_url:
+          type: string
+          format: uri
+          maxLength: 2048
+        total_copies:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Total physical copies tracked by the catalogue.
+        available_copies:
+          type: integer
+          format: int32
+          minimum: 0
+          readOnly: true
+          description: Copies currently available for borrowing.
+        author_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        category_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          example: 2026-12-03T07:30:00Z
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          example: 2026-12-03T07:30:00Z
+
+    book_input:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - total_copies
+        - author_ids
+        - category_ids
+      properties:
+        isbn:
+          type: string
+          minLength: 10
+          maxLength: 17
+          pattern: "^[0-9Xx-]+$"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+        subtitle:
+          type: string
+          maxLength: 300
+        description:
+          type: string
+          maxLength: 5000
+        publisher:
+          type: string
+          maxLength: 200
+        publication_date:
+          type: string
+          format: date
+        edition:
+          type: string
+          maxLength: 50
+        language:
+          type: string
+          pattern: "^[a-z]{2}$"
+        page_count:
+          type: integer
+          format: int32
+          minimum: 1
+        cover_image_url:
+          type: string
+          format: uri
+          maxLength: 2048
+        total_copies:
+          type: integer
+          format: int32
+          minimum: 1
+        author_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        category_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+
+    book_patch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        isbn:
+          type: string
+          minLength: 10
+          maxLength: 17
+          pattern: "^[0-9Xx-]+$"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+        subtitle:
+          type: string
+          maxLength: 300
+        description:
+          type: string
+          maxLength: 5000
+        publisher:
+          type: string
+          maxLength: 200
+        publication_date:
+          type: string
+          format: date
+        edition:
+          type: string
+          maxLength: 50
+        language:
+          type: string
+          pattern: "^[a-z]{2}$"
+        page_count:
+          type: integer
+          format: int32
+          minimum: 1
+        cover_image_url:
+          type: string
+          format: uri
+          maxLength: 2048
+        total_copies:
+          type: integer
+          format: int32
+          minimum: 1
+        author_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        category_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+
+    book_list:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - pagination
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/book"
+        pagination:
+          $ref: "#/components/schemas/pagination"
+
+    author:
+      type: object
+      additionalProperties: false
+      required:
+        - author_id
+        - name
+        - created_at
+        - updated_at
+      properties:
+        author_id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Chinua Achebe
+        biography:
+          type: string
+          maxLength: 5000
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+
+    author_input:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        biography:
+          type: string
+          maxLength: 5000
+
+    author_patch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        biography:
+          type: string
+          maxLength: 5000
+
+    author_list:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - pagination
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/author"
+        pagination:
+          $ref: "#/components/schemas/pagination"
+
+    category:
+      type: object
+      additionalProperties: false
+      required:
+        - category_id
+        - name
+        - created_at
+        - updated_at
+      properties:
+        category_id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Literature
+        description:
+          type: string
+          maxLength: 1000
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+
+    category_input:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+
+    category_patch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+
+    category_list:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - pagination
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/category"
+        pagination:
+          $ref: "#/components/schemas/pagination"
