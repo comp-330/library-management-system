@@ -1,0 +1,172 @@
+# COMP 330 Library Management System Database
+
+This directory contains a PostgreSQL 17 bootstrap schema for the Library Management System:
+
+- `schema.sql` creates the relational tables, keys, constraints, and indexes.
+- This README explains setup and design decisions.
+
+The canonical API contract is [`../library-openapi-spec.yaml`](../library-openapi-spec.yaml). This schema maps its persisted library resources while leaving API validation, authorization, business workflows, and response formatting to the backend. It is not a migration framework and does not include seed data.
+
+## Prerequisites
+
+- PostgreSQL 17 server (the project environment uses PostgreSQL 17.11).
+- `psql` and `createdb` client tools. On Windows, these are normally in `C:\Program Files\PostgreSQL\17\bin`.
+- A PostgreSQL role permitted to create a database and create tables/indexes in the target database.
+
+Do not put database passwords or connection strings in source control. Use the local PostgreSQL authentication configuration or an approved secret mechanism.
+
+## Create the project database
+
+Run from PowerShell, replacing `postgres` with the local PostgreSQL role if necessary:
+
+```powershell
+& 'C:\Program Files\PostgreSQL\17\bin\createdb.exe' -U postgres comp330_library_db
+```
+
+Alternatively, connect to an existing maintenance database with `psql` and run `CREATE DATABASE comp330_library_db;`. Do not run that statement while connected to `comp330_library_db`.
+
+## Apply the schema
+
+From the repository root, execute:
+
+```powershell
+& 'C:\Program Files\PostgreSQL\17\bin\psql.exe' -U postgres -d comp330_library_db -v ON_ERROR_STOP=1 -1 -f database/schema.sql
+```
+
+`-v ON_ERROR_STOP=1` stops on the first SQL error. `-1` runs the file in one transaction so a failed initial setup does not leave a partially created schema. The script targets the `public` schema.
+
+The script deliberately does not use `IF NOT EXISTS` or drop existing objects: it should be applied to a newly created, empty project database. It is not safe to rerun over an existing installation. No migration or upgrade path is provided yet.
+
+To inspect the created tables:
+
+```powershell
+& 'C:\Program Files\PostgreSQL\17\bin\psql.exe' -U postgres -d comp330_library_db
+```
+
+Then in `psql`:
+
+```text
+\dt
+\d+ books
+\d+ loans
+\q
+```
+
+## Relational model
+
+```text
+categories 1 --- * books * --- * authors
+                         via book_authors
+
+members 1 --- * loans * --- 1 books
+members 1 --- * reservations * --- 1 books
+members 1 --- * notifications
+loans   1 --- * fines
+members 1 --- 0..1 member_credentials
+```
+
+| Table | Purpose and key relationships |
+|---|---|
+| `books` | Catalog record, optional category, and total copy count. |
+| `authors` | Author records. |
+| `book_authors` | Junction table for the many-to-many book/author relationship. |
+| `categories` | Categories referenced optionally by books. |
+| `members` | Member profile and active state. |
+| `member_credentials` | Internal password hash and API account role, keyed one-to-one to a member. |
+| `loans` | Book/member borrowing history and return lifecycle. |
+| `reservations` | Book/member reservation lifecycle and expiry. |
+| `fines` | Fine records associated with a loan. Member ownership is obtained through the loan. |
+| `notifications` | Member notification content, channel, and delivery lifecycle. |
+
+Primary and foreign keys use PostgreSQL `integer`, matching the API's integer identifiers. Timestamps exposed as API `date-time` values use `timestamp with time zone`; `due_date` uses `date`. Variable text uses `text` or the contract's stated maximum length. Lifecycle strings use `CHECK` constraints rather than native PostgreSQL enum types, so agreed future values can be added without altering an enum type.
+
+## API alignment and field mapping
+
+API camelCase fields map to snake_case database columns as follows:
+
+| API resource | Database mapping |
+|---|---|
+| Book: `id`, `isbn`, `title`, `description`, `publisher`, `publishedYear`, `categoryId`, `totalCopies` | `books.id`, `isbn`, `title`, `description`, `publisher`, `published_year`, `category_id`, `total_copies` |
+| Book: `authorIds` | Rows in `book_authors`, not an array column. |
+| Book: `availableCopies` | Calculated from `total_copies` and unreturned loans; not stored. |
+| Category: `id`, `name`, `description` | `categories.id`, `name`, `description`. |
+| Author: `id`, `name`, `bio` | `authors.id`, `name`, `bio`. |
+| Member: `id`, `regNo`, `fullName`, `email`, `phone`, `memberType`, `isActive` | `members.id`, `reg_no`, `full_name`, `email`, `phone`, `member_type`, `is_active`. `member_type` may be null because it is optional in the input contract. |
+| Login request: `email`, `password`; login response: `memberId`, `role`, `token` | Email resolves to `members.email`; password is verified against `member_credentials.password_hash`; response `memberId` maps to `members.id`, and `role` to `member_credentials.account_role` for local authentication. The token is generated by the backend and is not stored here. |
+| Loan: `id`, `bookId`, `memberId`, `borrowedAt`, `dueDate`, `returnedAt`, `renewalCount` | `loans.id`, `book_id`, `member_id`, `borrowed_at`, `due_date`, `returned_at`, `renewal_count`. |
+| Loan: `status` | Derived by the backend: returned if `returned_at` is set; otherwise active or overdue based on `due_date` and the agreed library-date policy. No independent status column can drift from the timestamps. |
+| Reservation: `id`, `bookId`, `memberId`, `reservedAt`, `expiresAt`, `status` | Corresponding `reservations` columns. |
+| Fine: `id`, `loanId`, `amount`, `reason`, `status`, `issuedAt`, `paidAt`, `mpesaReceipt` | Corresponding `fines` columns. `memberId` is obtained by joining `fines.loan_id` to `loans.member_id`. |
+| Notification: `id`, `memberId`, `channel`, `subject`, `message`, `status`, `sentAt` | Corresponding `notifications` columns. `queued_at` is an internal timestamp for ordering and is not an API response field. |
+| List response `PageMeta` | Calculated by backend queries; not stored as entity columns. |
+
+Operation-specific fields map as follows:
+
+- Book list `q` searches the catalog fields (including author names through `book_authors`); `categoryId` filters `books.category_id`. `page`, `limit`, and `sort` affect query execution, not stored entity fields.
+- Loan return sets `loans.returned_at`; renewal updates `due_date` and `renewal_count`. Reservation cancellation changes `reservations.status` to `cancelled` rather than deleting the lifecycle record.
+- Fine payment updates `fines.status`, `paid_at`, and `mpesa_receipt` together after payment confirmation. Email/SMS notification inputs map `memberId`, `subject` when supplied, and `message` to `notifications`; the operation selects the `channel`.
+- Fine calculation request `loanId` resolves to `loans.id`. `daysOverdue` and the calculated `amount` are service results based on the agreed fine policy; the calculate operation's response alone does not insert a row in `fines`.
+- M-Pesa initiation `fineId` resolves to `fines.id`. The supplied `phone` is sent to the payment provider and is not stored by this schema; returned `checkoutRequestId` is not persisted.
+- External ISBN lookup's path `isbn` maps to `books.isbn` if the returned book is later created or updated. Student verification `regNo` can be matched against `members.reg_no`; the external verification result is not persisted.
+- Recommendation `memberId` resolves to `members.id`; book search and recommendation results map to `books`. Demand forecast `categoryId` can resolve to `categories.id` and each forecast `bookId` to `books.id`; `horizonDays`, forecast period, estimates, and confidence are request/result data, not persisted columns.
+- Categorization inputs (`title`, `description`, `publisher`, `authorNames`) are not persisted by the suggestion operation. Returned suggestion `categoryId` refers to `categories.id`; suggestion `name` and `confidence` are transient and suggestions are not applied until a user confirms them.
+- Chat `message`, `conversationId`, response `message`, and `sources`; student verification's `enrolled`; health response `status` / `database`; and API error `code` / `message` are not stored by this schema.
+
+The schema does not add tables for AI suggestions, forecasts, chat, external ISBN lookups, or student-registry verification; the current contract does not require persisting those results. It also does not persist M-Pesa checkout requests as payment transactions; the current contract defines asynchronous initiation but not callbacks or payment-history operations.
+
+## Integrity and lifecycle decisions
+
+### Inventory and concurrent borrowing
+
+The schema stores `books.total_copies` only. It has no `book_copies` table and no independently stored `available_copies` column. For a book:
+
+```text
+available_copies =
+  total_copies - count(loans where book_id = this book and returned_at IS NULL)
+```
+
+Both active and overdue loans count as outstanding until `returned_at` is set. A negative result indicates an integrity defect and should not be hidden by clamping the value.
+
+A row-level `CHECK` constraint cannot safely enforce `total_copies >= count(outstanding loans)`: that rule depends on multiple rows and concurrent inserts/updates. The backend must enforce it transactionally:
+
+1. Begin a transaction and lock the selected `books` row with `SELECT ... FOR UPDATE`.
+2. Count the book's loans where `returned_at IS NULL`.
+3. If the count is at least `total_copies`, reject borrowing using the API's documented conflict behavior.
+4. Otherwise insert the loan and commit.
+
+This pattern relies on PostgreSQL's default `READ COMMITTED` isolation so the count query after acquiring the lock sees a prior borrower's committed loan. If the backend uses a stricter isolation level, it must handle serialization failures/retries or use another concurrency strategy. Returns and changes that reduce `total_copies` must use the same book-row lock and recheck the invariant. Use a consistent lock order for operations touching a book and a loan. This serializes competing requests for the same inventory row, preventing two borrowers from taking the last copy concurrently.
+
+Reservation cancellation should retain the row and update its lifecycle status. Fine payment confirmation should update the status, payment timestamp, and receipt atomically. Because M-Pesa is asynchronous and the contract does not define callbacks or idempotency keys, payment reconciliation and duplicate-confirmation handling remain backend responsibilities.
+
+### Keys, constraints, and deletion
+
+- Book/category/author/member/loan/reservation/fine/notification IDs use identity-backed integer primary keys.
+- `book_authors` has a composite primary key `(book_id, author_id)` to prevent duplicate links.
+- Required API inputs map to non-null columns where the stored entity needs that value. Contract maximum lengths are enforced on book title/ISBN/publisher, member registration number/name, category name, author name, and notification subject.
+- `total_copies` and `renewal_count` are non-negative. Member types, account roles, reservation statuses, fine reasons/statuses, and notification channels/statuses are restricted to the contract's values.
+- A returned timestamp cannot precede a loan's borrowed timestamp. This is a temporal integrity decision beyond an explicit OpenAPI constraint.
+- Foreign keys use `RESTRICT` for catalog/history dependencies. Deleting a book or member referenced by loans/reservations, or a loan referenced by a fine, is rejected rather than erasing history. `book_authors` association rows cascade when a book or author is deleted.
+- Member deactivation is represented by `members.is_active`, not hard deletion.
+
+### Authentication and account data
+
+`member_credentials` is an internal implementation of the contract's email/password login, not a public API resource. A member can exist without a local credential row because registration's password field is optional. Only a vetted password hash is stored. The `account_role` values (`member`, `librarian`) match the login response and are distinct from `member_type` (`student`, `staff`). The API does not expose role assignment on member registration, so the backend must provision librarian access through a trusted process.
+
+## Assumptions and unresolved decisions
+
+These are explicit schema choices, not additional OpenAPI requirements; confirm them with backend/team owners:
+
+1. **Uniqueness:** `reg_no` is unique, and email has a case-insensitive unique index to support unambiguous login. Confirm registration-number normalization and email canonicalization. ISBN is indexed but not unique because the contract does not establish ISBN uniqueness. Category and author names may repeat.
+2. **Defaults:** `total_copies = 1` is specified by the API. `is_active = true`, `account_role = 'member'`, reservation status `waiting`, fine status `unpaid`, and notification status `pending` are database defaults chosen for initial lifecycle states; the API does not specify these defaults. `member_type` remains nullable when omitted.
+3. **Reservation policy:** Duplicate reservations are allowed by this schema; there is no uniqueness rule for a member/book pair. Queue ordering uses `reserved_at` then ID when needed, but the API does not specify FIFO semantics or status transitions.
+4. **Fine relationship and required persisted values:** Every fine is required to reference a loan, following the fine schema's `loanId` and the calculation operation. The fine response schema does not mark `loanId` required, so confirm whether standalone fines are possible. Persisted fine rows also require amount, reason, status, and issue time even though the response schema does not declare them required; confirm the backend always provides these values. `numeric(12,2)` and a non-negative amount are engineering choices; currency and precision should be confirmed.
+5. **Overdue and role policy:** The overdue date boundary and library time zone are not defined by the API. The backend should derive status using the agreed policy. Librarian/member role management is not described beyond the login response.
+6. **Book deletion:** The API has a book-delete operation but no archival field or rule for books with historical references. Foreign keys reject hard deletion when history exists. Agree on archive/soft-delete behavior or the API conflict behavior before implementing deletion.
+7. **Payment persistence:** Fine status, `paid_at`, and receipt are stored on the fine. There is no separate payment-attempt/history table because no callback or payment-history API is defined. Add one only after the backend contract and reconciliation requirements are agreed.
+8. **Fine calculation and borrowing eligibility:** The API does not define the overdue rate, damage assessment, or exact unpaid-fine threshold that blocks borrowing. These policies belong in coordinated backend logic and should not be inferred from this schema.
+
+## Indexes
+
+The schema adds indexes for category and ISBN book lookups; author-to-book joins; outstanding-loan counts by book; member loan history; book/member reservation access; fine-to-loan joins and status filtering; and member notification history. The primary key and unique indexes support ID and account lookups.
+
+The contract's free-text book search covers title, author, and ISBN but does not define matching behavior or workload. This schema does not enable `pg_trgm` or add speculative full-text indexes. Choose search indexes after the backend query semantics are agreed and measured.
