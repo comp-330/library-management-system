@@ -1,0 +1,2091 @@
+{
+  "info": {
+    "_postman_id": "e29385a2-7592-4c79-93da-9178b2033300",
+    "name": "Kisii University Library API - Flask Postman Tests",
+    "description": "Postman examples for all 44 operations in library-openapi-spec.yaml. Default baseUrl is the ngrok tunnel: https://broiling-carol-repressed.ngrok-free.dev/v1. Keep the Flask server and ngrok tunnel running while sending requests.\n\nStart Flask with MOCK_DATABASE_ENABLED=1 and a JWT_SECRET_KEY. Run requests in collection order: the login requests save bearer tokens automatically; create requests save their IDs for later requests. The in-memory mock data resets when Flask restarts. Restart Flask to reset after a full run.\n\nRequests for Gemini, Gmail, Open Library, and Daraja call external services. AI calls use provider quota; the M-Pesa request sends an STK Push to mpesaPhone; email requests may send actual mail. Change the recipient to an address you control before enabling email delivery. SMS is expected to return 503 because no SMS provider is configured. The internal Daraja callback route is not part of the 44 OpenAPI operations and is called by Daraja after an STK Push.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://broiling-carol-repressed.ngrok-free.dev/v1",
+      "type": "string"
+    },
+    {
+      "key": "librarianToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "memberToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "uniqueSuffix",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "createdBookId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "createdMemberId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "createdLoanId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "createdReservationId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "createdCategoryId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "createdAuthorId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "seedFineId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "seedMemberId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "mpesaPhone",
+      "value": "254700000000",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "System and Authentication",
+      "item": [
+        {
+          "name": "Check that the API and database are running",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/health",
+            "description": "Check that the API and database are running\n\nRequires MOCK_DATABASE_ENABLED=1 for HTTP 200 in this local mock setup."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200, 503]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as Demo Librarian",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/login",
+            "description": "Log in and receive a bearer token\n\nSaves the returned JWT as the Postman collection variable librarianToken.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"librarian@example.com\",\n  \"password\": \"password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    var responseBody = pm.response.json();",
+                  "    pm.collectionVariables.set('librarianToken', responseBody.token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as Demo Member",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/login",
+            "description": "Log in and receive a bearer token\n\nSaves the returned JWT as memberToken. Demo credentials work only with the mock repository enabled.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"student1@example.com\",\n  \"password\": \"password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    var responseBody = pm.response.json();",
+                  "    pm.collectionVariables.set('memberToken', responseBody.token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Books",
+      "item": [
+        {
+          "name": "List or search books",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/books?q=python&categoryId=1&page=1&limit=5&sort=-title",
+            "description": "List or search books",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add a book",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/books",
+            "description": "Add a book\n\nRun before the book get/put/patch/delete requests. The created ID is saved automatically.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isbn\": \"978{{uniqueSuffix}}\",\n  \"title\": \"Postman Test Book {{uniqueSuffix}}\",\n  \"description\": \"Temporary book created by the Postman collection.\",\n  \"publisher\": \"Postman Test Press\",\n  \"publishedYear\": 2024,\n  \"categoryId\": 1,\n  \"authorIds\": [\n    1\n  ],\n  \"totalCopies\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('uniqueSuffix', Date.now().toString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([201]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.code !== 204) {",
+                  "    var responseBody = pm.response.json();",
+                  "    if (responseBody && responseBody.id !== undefined) pm.collectionVariables.set('createdBookId', String(responseBody.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get one book",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{createdBookId}}",
+            "description": "Get one book",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replace a book",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{createdBookId}}",
+            "description": "Replace a book\n\nUses the ID captured by Create Book. PUT replaces the writable book fields.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isbn\": \"978{{uniqueSuffix}}\",\n  \"title\": \"Postman Replaced Book {{uniqueSuffix}}\",\n  \"description\": \"Updated by PUT in the Postman collection.\",\n  \"publisher\": \"Postman Test Press\",\n  \"publishedYear\": 2024,\n  \"categoryId\": 1,\n  \"authorIds\": [\n    1\n  ],\n  \"totalCopies\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Change part of a book",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{createdBookId}}",
+            "description": "Change part of a book\n\nUses the ID captured by Create Book.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman Patched Book {{uniqueSuffix}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remove a book",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/books/{{createdBookId}}",
+            "description": "Remove a book\n\nDestructive for the temporary record created earlier in this collection; run Create Book first.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([204, 409]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Members",
+      "item": [
+        {
+          "name": "Register a member",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/members",
+            "description": "Register a member\n\nCreates a temporary staff member (does not need student-registry verification). The collection generates a unique registration number and email.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"regNo\": \"POSTMAN-{{uniqueSuffix}}\",\n  \"fullName\": \"Postman Test Staff\",\n  \"email\": \"postman-{{uniqueSuffix}}@example.test\",\n  \"phone\": \"254700000099\",\n  \"memberType\": \"staff\",\n  \"password\": \"DemoPassword123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('uniqueSuffix', Date.now().toString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([201]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.code !== 204) {",
+                  "    var responseBody = pm.response.json();",
+                  "    if (responseBody && responseBody.id !== undefined) pm.collectionVariables.set('createdMemberId', String(responseBody.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List members (librarians only)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/members?page=1&limit=5",
+            "description": "List members (librarians only)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get one member (the member themselves or a librarian)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/members/{{seedMemberId}}",
+            "description": "Get one member (the member themselves or a librarian)\n\nUses memberToken to fetch the seeded demo member (memberId 1).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{memberToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update member details",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/members/{{createdMemberId}}",
+            "description": "Update member details\n\nUses the temporary member created earlier in this collection.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Postman Updated Staff Member\",\n  \"phone\": \"254700000098\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deactivate a member (librarians only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/members/{{createdMemberId}}/deactivate",
+            "description": "Deactivate a member (librarians only)\n\nDeactivates the temporary member created earlier in this collection.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "External Integrations (manual / live services)",
+      "item": [
+        {
+          "name": "Start an M-Pesa payment for a fine",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/payments/mpesa/initiate",
+            "description": "Start an M-Pesa payment for a fine\n\nOPTIONAL LIVE SANDBOX ACTION: sends an STK Push to mpesaPhone. Set mpesaPhone to a Daraja sandbox test number. Requires Daraja credentials and public callback URL. Run before Pay Fine because it uses unpaid demo fine 1.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fineId\": 1,\n  \"phone\": \"{{mpesaPhone}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([202, 409, 503]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Fines",
+      "item": [
+        {
+          "name": "List fines (members see only their own)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/fines?status=unpaid&page=1&limit=5",
+            "description": "List fines (members see only their own)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get one fine",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/fines/{{seedFineId}}",
+            "description": "Get one fine",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Calculate the fine for a loan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/fines/calculate",
+            "description": "Calculate the fine for a loan",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"loanId\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pay a fine",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/fines/{{seedFineId}}/pay",
+            "description": "Pay a fine\n\nMarks demo fine 1 as paid, allowing the following demo loan request. This changes in-memory mock data.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mpesaReceipt\": \"POSTMAN-TEST-RECEIPT-001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200, 409]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Loans",
+      "item": [
+        {
+          "name": "List loans (members see only their own)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/loans?memberId=1&status=active&page=1&limit=5",
+            "description": "List loans (members see only their own)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Borrow a book",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/loans",
+            "description": "Borrow a book\n\nUses seeded book 3/member 1. Run Pay Fine first; the seeded member starts with an unpaid fine. Captures the new loan ID.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookId\": 3,\n  \"memberId\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([201, 409]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.code !== 204) {",
+                  "    var responseBody = pm.response.json();",
+                  "    if (responseBody && responseBody.id !== undefined) pm.collectionVariables.set('createdLoanId', String(responseBody.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get one loan",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/loans/{{createdLoanId}}",
+            "description": "Get one loan\n\nUses the loan ID captured by Borrow Book.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Renew a loan (extends the due date)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/loans/{{createdLoanId}}/renew",
+            "description": "Renew a loan (extends the due date)\n\nUses the loan ID captured by Borrow Book; run before Return Loan.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200, 409]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Return a book",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/loans/{{createdLoanId}}/return",
+            "description": "Return a book\n\nUses the loan ID captured by Borrow Book; run after Renew Loan.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200, 409]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Reservations",
+      "item": [
+        {
+          "name": "List reservations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/reservations?page=1&limit=5",
+            "description": "List reservations",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reserve a book",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/reservations",
+            "description": "Reserve a book\n\nUses seeded book 3/member 1 and captures the new reservation ID.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookId\": 3,\n  \"memberId\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([201]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.code !== 204) {",
+                  "    var responseBody = pm.response.json();",
+                  "    if (responseBody && responseBody.id !== undefined) pm.collectionVariables.set('createdReservationId', String(responseBody.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get one reservation",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/reservations/{{createdReservationId}}",
+            "description": "Get one reservation\n\nUses the reservation created immediately before it.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel a reservation",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/reservations/{{createdReservationId}}",
+            "description": "Cancel a reservation\n\nCancels the reservation created earlier in this collection.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([204, 404]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Categories",
+      "item": [
+        {
+          "name": "List categories",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/categories",
+            "description": "List categories"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create a category",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/categories",
+            "description": "Create a category\n\nCreates a uniquely named category and saves its ID.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Category {{uniqueSuffix}}\",\n  \"description\": \"Created for Postman endpoint testing.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('uniqueSuffix', Date.now().toString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([201]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.code !== 204) {",
+                  "    var responseBody = pm.response.json();",
+                  "    if (responseBody && responseBody.id !== undefined) pm.collectionVariables.set('createdCategoryId', String(responseBody.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get one category",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/categories/{{createdCategoryId}}",
+            "description": "Get one category\n\nUses the category created earlier in this collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Authors",
+      "item": [
+        {
+          "name": "List authors",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/authors?page=1&limit=5",
+            "description": "List authors"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create an author",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/authors",
+            "description": "Create an author\n\nCreates a uniquely named author and saves its ID.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Author {{uniqueSuffix}}\",\n  \"bio\": \"Created for Postman endpoint testing.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('uniqueSuffix', Date.now().toString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([201]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code >= 200 && pm.response.code < 300 && pm.response.code !== 204) {",
+                  "    var responseBody = pm.response.json();",
+                  "    if (responseBody && responseBody.id !== undefined) pm.collectionVariables.set('createdAuthorId', String(responseBody.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get one author",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/authors/{{createdAuthorId}}",
+            "description": "Get one author\n\nUses the author created earlier in this collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Notifications (email may send live)",
+      "item": [
+        {
+          "name": "List notifications (members see only their own)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/notifications?page=1&limit=5",
+            "description": "List notifications (members see only their own)",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Send a notification (librarians only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/notifications",
+            "description": "Send a notification (librarians only)\n\nLIVE EMAIL ATTEMPT if Gmail SMTP is configured. Mock member 1 has synthetic address student1@example.com; update the mock member to a real test address or skip this request.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": 1,\n  \"channel\": \"email\",\n  \"subject\": \"LBMS Postman test\",\n  \"message\": \"Example email notification request.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([201, 503]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Queue an email notification",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/notifications/email",
+            "description": "Queue an email notification\n\nLIVE EMAIL ATTEMPT if Gmail SMTP is configured. Mock member 1 has synthetic address student1@example.com; update the mock member to a real test address or skip this request.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": 1,\n  \"subject\": \"LBMS Postman test\",\n  \"message\": \"Example email notification request.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([202, 503]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Queue an SMS notification",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/notifications/sms",
+            "description": "Queue an SMS notification\n\nExpected HTTP 503: Gmail SMTP cannot send SMS and no SMS provider is configured.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"memberId\": 1,\n  \"message\": \"Example SMS notification request.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([503]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "External Integrations",
+      "item": [
+        {
+          "name": "Look up book details by ISBN (auto-fill)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/external/isbn/{{9780140449136}}",
+            "description": "Look up book details by ISBN (auto-fill)\n\nCalls Open Library over the internet.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200, 404, 503]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Check with the student registry that a student is enrolled",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/external/students/verify?regNo=CS%2F0001%2F2022",
+            "description": "Check with the student registry that a student is enrolled\n\nUses the local mock registry entry CS/0001/2022 when mock mode is enabled."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "AI (Gemini / live service)",
+      "item": [
+        {
+          "name": "Recommend books based on borrowing history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/ai/recommendations/{{seedMemberId}}",
+            "description": "Recommend books based on borrowing history\n\nCalls Gemini; requires a valid API key and may use your provider quota.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200, 503]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Natural-language book search",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/ai/search?q=beginner%20books%20about%20Python",
+            "description": "Natural-language book search\n\nCalls Gemini; requires a valid API key and may use your provider quota.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200, 503]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Forecast demand for books",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/ai/forecast/demand?categoryId=1&horizonDays=30",
+            "description": "Forecast demand for books\n\nCalls Gemini; requires a valid API key and librarian token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200, 503]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Suggest categories for a book",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/ai/categorize",
+            "description": "Suggest categories for a book\n\nCalls Gemini; requires a valid API key and librarian token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Introduction to programming\",\n  \"description\": \"A beginner-friendly programming book.\",\n  \"publisher\": \"Postman Press\",\n  \"authorNames\": [\n    \"Demo Author\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200, 503]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ask the library support assistant",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true",
+                "type": "text"
+              }
+            ],
+            "url": "{{baseUrl}}/ai/chat",
+            "description": "Ask the library support assistant\n\nCalls Gemini; requires a valid API key and may use your provider quota.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{librarianToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"How can I borrow a book?\",\n  \"conversationId\": \"postman-demo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP status is expected for this request', function () {",
+                  "    pm.expect([200, 503]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
