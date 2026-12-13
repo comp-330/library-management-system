@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!--
+    Page structure for the Kisii University Library frontend.
+    app.js finds controls by their IDs and connects them to API requests; keep those
+    IDs in sync when editing forms or result containers. The numbered contributor
+    labels match the replaceable areas listed at the top of app.js.
+  -->
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#183c35" />
+  <title>Kisii University Library</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- CONTRIBUTOR 01: API connection settings are inside the panel below. -->
+  <header class="site-header">
+    <a class="brand" href="#" aria-label="Kisii University Library home">
+      <span class="brand-mark" aria-hidden="true">K</span>
+      <span>
+        <strong>Kisii University</strong>
+        <small>Library catalog</small>
+      </span>
+    </a>
+    <a class="header-link" href="#catalog">Browse books <span aria-hidden="true">&darr;</span></a>
+  </header>
+
+  <main>
+    <section class="intro" aria-labelledby="page-title">
+      <p class="eyebrow">KNOWLEDGE STARTS HERE</p>
+      <h1 id="page-title">Find your next <em>great read.</em></h1>
+      <p class="intro-copy">Explore the Kisii University Library collection and find books for your next study session.</p>
+    </section>
+
+    <!-- CONTRIBUTOR 01: editable API URL; CONTRIBUTOR 08: sign-in/session controls;
+         CONTRIBUTOR 09: public member registration form. -->
+    <section class="connection-panel" aria-label="API connection and sign in">
+      <details>
+        <summary>Connection &amp; sign in</summary>
+        <div class="settings-content">
+          <form id="api-settings-form" class="api-settings-form">
+            <label for="api-base-url">Library API base URL</label>
+            <div class="inline-controls">
+              <input id="api-base-url" name="apiBaseUrl" type="url" required />
+              <button class="button button-secondary" type="submit">Save URL</button>
+            </div>
+            <p class="help-text">Default: <code>http://localhost:4010</code> (Prism mock from the <a href="https://github.com/comp-330/library-management-system/blob/main/library-openapi-spec.yaml" target="_blank" rel="noreferrer">canonical Library API contract</a>). Use the mock for UI work; the spec's real API base URL is <code>http://localhost:3000/v1</code>.</p>
+          </form>
+
+          <form id="login-form" class="login-form">
+            <div class="login-fields">
+              <div>
+                <label for="login-email">University email</label>
+                <input id="login-email" name="email" type="email" autocomplete="username" required />
+              </div>
+              <div>
+                <label for="login-password">Password</label>
+                <input id="login-password" name="password" type="password" autocomplete="current-password" required />
+              </div>
+              <button class="button button-primary" type="submit">Sign in</button>
+            </div>
+          </form>
+          <details class="register-details">
+            <summary>New to the library? Create a member account</summary>
+            <form id="register-form" class="register-form">
+              <div class="register-fields">
+                <div><label for="register-name">Full name</label><input id="register-name" name="fullName" required maxlength="150" /></div>
+                <div><label for="register-number">Registration number</label><input id="register-number" name="regNo" required maxlength="30" placeholder="CS/0001/2022" /></div>
+                <div><label for="register-email">University email</label><input id="register-email" name="email" type="email" required /></div>
+                <div><label for="register-phone">Phone (optional)</label><input id="register-phone" name="phone" type="tel" /></div>
+                <div><label for="register-type">Member type</label><select id="register-type" name="memberType"><option value="student">Student</option><option value="staff">Staff</option></select></div>
+                <div><label for="register-password">Password</label><input id="register-password" name="password" type="password" autocomplete="new-password" required /></div>
+              </div>
+              <button class="button button-primary" type="submit">Create account</button>
+              <p class="help-text">After registration, sign in with your email and password.</p>
+            </form>
+          </details>
+          <div class="signed-in hidden" id="signed-in-panel">
+            <p id="signed-in-message" role="status"></p>
+            <button class="button button-secondary" id="sign-out" type="button">Sign out</button>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- CONTRIBUTOR 06: API-backed loans, reservations, and fine records. -->
+    <section id="my-library" class="account-section hidden" aria-labelledby="account-title">
+      <div class="section-heading">
+        <div><p class="eyebrow">YOUR ACCOUNT</p><h2 id="account-title">My library</h2></div>
+        <button class="button button-secondary" id="refresh-account" type="button">Refresh account</button>
+      </div>
+      <div class="account-grid">
+        <section class="account-card" aria-labelledby="loans-title"><h3 id="loans-title">My loans</h3><div id="loans-list" class="record-list"><p class="help-text">Sign in to see your loans.</p></div></section>
+        <section class="account-card" aria-labelledby="reservations-title"><h3 id="reservations-title">My reservations</h3><div id="reservations-list" class="record-list"><p class="help-text">Sign in to see your reservations.</p></div></section>
+        <section class="account-card" aria-labelledby="fines-title"><h3 id="fines-title">My fines</h3><div id="fines-list" class="record-list"><p class="help-text">Sign in to see your fines.</p></div></section>
+      </div>
+    </section>
+
+    <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
+
+    <!-- CONTRIBUTOR 10: AI chat, natural-language search, and recommendations. -->
+    <section class="discovery-section" aria-labelledby="discovery-title">
+      <div class="section-heading"><div><p class="eyebrow">SMART DISCOVERY</p><h2 id="discovery-title">Explore with AI</h2></div></div>
+      <div class="discovery-grid">
+        <section class="account-card ai-card"><h3>Ask the library assistant</h3><p class="help-text">Ask about borrowing, renewals, reservations, or library services.</p><div id="chat-history" class="chat-history" aria-live="polite"><p class="chat-empty">Your conversation will appear here.</p></div><p id="chat-answer" class="help-text" role="status" aria-live="polite"></p><form id="chat-form"><label for="chat-message">Your question</label><div class="inline-controls"><input id="chat-message" maxlength="4000" required placeholder="How do I renew a book?"/><button class="button button-primary" id="chat-submit" type="submit">Ask</button></div></form><button class="text-button" id="clear-chat" type="button">Clear conversation</button></section>
+        <section class="account-card ai-card"><h3>Search by question</h3><p class="help-text">Describe a topic, class, or kind of book you need.</p><form id="smart-search-form"><label for="smart-query">What are you looking for?</label><div class="inline-controls"><input id="smart-query" maxlength="4000" required placeholder="Books about East African history"/><button class="button button-primary" id="smart-search-submit" type="submit">Find books</button></div></form><div id="smart-results" class="ai-results" aria-live="polite"></div></section>
+        <section class="account-card ai-card"><h3>Recommended for you</h3><p id="recommendation-hint" class="help-text">Suggestions are based on your borrowing history.</p><button class="button button-secondary" id="load-recommendations" type="button">Show recommendations</button><div id="recommendations-list" class="ai-results" aria-live="polite"></div></section>
+      </div>
+    </section>
+
+    <!-- CONTRIBUTOR 05 and 07: catalog results and the controls that query the API. -->
+    <section id="catalog" class="catalog-section" aria-labelledby="catalog-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">THE COLLECTION</p>
+          <h2 id="catalog-title">Browse the catalog</h2>
+        </div>
+        <p id="results-summary" class="results-summary"></p>
+      </div>
+
+      <form id="search-form" class="search-panel">
+        <div class="search-input-wrap">
+          <label for="search-query">Search books</label>
+          <input id="search-query" name="q" type="search" placeholder="Title, author, or ISBN" />
+        </div>
+        <div>
+          <label for="category-filter">Category</label>
+          <select id="category-filter" name="categoryId">
+            <option value="">All categories</option>
+          </select>
+        </div>
+        <div>
+          <label for="sort-order">Sort by</label>
+          <select id="sort-order" name="sort">
+            <option value="title">Title A-Z</option>
+            <option value="-title">Title Z-A</option>
+            <option value="-publishedYear">Newest</option>
+            <option value="publishedYear">Oldest</option>
+          </select>
+        </div>
+        <button class="button button-primary search-button" type="submit">Search catalog</button>
+      </form>
+
+      <div id="books-container" class="book-grid" aria-live="polite">
+        <div class="empty-state">
+          <span class="empty-icon" aria-hidden="true">⌕</span>
+          <h3>Loading the collection</h3>
+          <p>Connecting to the library catalog...</p>
+        </div>
+      </div>
+
+      <nav class="pagination hidden" id="pagination" aria-label="Catalog pages">
+        <button class="button button-secondary" id="previous-page" type="button">Previous</button>
+        <span id="page-indicator"></span>
+        <button class="button button-secondary" id="next-page" type="button">Next</button>
+      </nav>
+    </section>
+
+    <!-- CONTRIBUTOR 11: librarian-only API tools (the backend still enforces access). -->
+    <section id="librarian-tools" class="account-section hidden" aria-labelledby="librarian-title">
+      <div class="section-heading"><div><p class="eyebrow">LIBRARIAN</p><h2 id="librarian-title">Library overview</h2></div><button class="button button-secondary" id="load-report" type="button">Refresh report</button></div>
+      <div class="account-grid">
+        <section class="account-card"><h3>Catalog summary</h3><p id="report-summary" class="help-text">Load a report to see catalog totals.</p></section>
+        <section class="account-card"><h3>Add a book</h3><form id="add-book-form" class="register-fields"><div><label for="new-book-title">Title</label><input id="new-book-title" name="title" required maxlength="255"/></div><div><label for="new-book-isbn">ISBN</label><input id="new-book-isbn" name="isbn" maxlength="20"/></div><div><label for="new-book-copies">Total copies</label><input id="new-book-copies" name="totalCopies" type="number" min="0" value="1"/></div><div><label for="new-book-category">Category</label><select id="new-book-category" name="categoryId"><option value="">No category</option></select></div><button class="button button-secondary" id="suggest-category" type="button">Suggest category</button><button class="button button-primary" type="submit">Add book</button></form><div id="category-suggestions" class="record-list" aria-live="polite"></div></section>
+        <section class="account-card"><h3>Demand forecast</h3><label for="forecast-days">Forecast period (days)</label><input id="forecast-days" type="number" min="1" max="365" value="30"/><button class="button button-secondary" id="load-forecast" type="button">View forecast</button><div id="forecast-list" class="record-list" aria-live="polite"></div></section>
+      </div>
+    </section>
+
+    <footer>
+      <span>Kisii University Library</span>
+      <span>Powered by the COMP 330 Library API</span>
+    </footer>
+  </main>
+</body>
+</html>
