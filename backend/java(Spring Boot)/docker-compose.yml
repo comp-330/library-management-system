@@ -1,0 +1,74 @@
+name: kisii-library
+
+services:
+  # PostgreSQL. This is the only service that starts with a plain "docker compose up -d".
+  db:
+    image: postgres:16-alpine
+    container_name: library-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-library}
+      POSTGRES_USER: ${POSTGRES_USER:-library}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the .env file}
+      TZ: UTC
+    ports:
+      # Bound to this computer only. Change DB_HOST_PORT if you already run PostgreSQL on 5432.
+      - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
+    volumes:
+      - library-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Optional: creates the tables from V1__schema.sql WITHOUT starting the Spring Boot app.
+  # Start with: docker compose --profile migrate run --rm migrate
+  migrate:
+    image: flyway/flyway:11
+    profiles: ["migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-library}
+      FLYWAY_USER: ${POSTGRES_USER:-library}
+      FLYWAY_PASSWORD: ${POSTGRES_PASSWORD}
+      FLYWAY_CONNECT_RETRIES: "5"
+    volumes:
+      - ./src/main/resources/db/migration:/flyway/sql:ro
+    command: migrate
+
+  # Optional: a web page to browse the database (for IntelliJ Community, which has no Database tool).
+  # Start with: docker compose --profile tools up -d   then open http://localhost:8081
+  adminer:
+    image: adminer:4
+    profiles: ["tools"]
+    depends_on:
+      - db
+    ports:
+      - "127.0.0.1:${ADMINER_HOST_PORT:-8081}:8080"
+
+  # Optional: the API itself in a container.
+  # Start with: docker compose --profile app up --build
+  app:
+    build: .
+    profiles: ["app"]
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${APP_HOST_PORT:-3000}:3000"
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-library}
+      DB_USER: ${POSTGRES_USER:-library}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_EXPIRY_MINUTES: ${JWT_EXPIRY_MINUTES:-60}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3001}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SEED_LIBRARIAN_PASSWORD: ${SEED_LIBRARIAN_PASSWORD:-}
+      SEED_MEMBER_PASSWORD: ${SEED_MEMBER_PASSWORD:-}
+
+volumes:
+  library-pgdata:
