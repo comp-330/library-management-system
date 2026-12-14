@@ -2,6 +2,8 @@
 process.env.JWT_SECRET =
   process.env.JWT_SECRET || 'test-only-secret-for-library-api-123456';
 
+jest.mock('dotenv', () => ({ config: jest.fn() }));
+
 const environment = require('../../src/config/environment');
 
 const validDatabase = {
